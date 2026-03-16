@@ -1,0 +1,38 @@
+{
+  "productName": "neno",
+  "version": "0.1.0",
+  "identifier": "com.neno.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Neno",
+        "width": 1024,
+        "height": 768,
+        "minWidth": 800,
+        "minHeight": 600
+      }
+    ],
+    "security": {
+      "csp": null,
+      "dangerousDisableAssetCspModification": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "resources": {
+      "resources/bible.db": "resources/bible.db"
+    }
+  },
+  "plugins": {
+    "sql": {
+      "preloadConnections": ["sqlite:bible.db"]
+    }
+  }
+}
