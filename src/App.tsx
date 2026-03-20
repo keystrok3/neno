@@ -217,7 +217,16 @@ export default function App() {
 
 async function launchProjector() {
   if (!readerBook || !verses.length) return;
-  const startVerse = targetVerse ?? verses[0].verse;
+  // Find highlighted verses in the current chapter
+  const chapterHighlights = Object.entries(highlights)
+    .filter(([key]) => key.startsWith(`${readerBook.book_number}_${readerChapter}_`))
+    .map(([key]) => parseInt(key.split('_')[2]))
+    .sort((a, b) => a - b);
+
+  // Start from the first highlighted verse, or verse 1 if none highlighted
+  const startVerse = chapterHighlights.length > 0
+    ? chapterHighlights[0]
+    : verses[0].verse;
   const book = translation === 'kjv' ? readerBook.book_name : readerBook.swahili_name;
 
   const params = new URLSearchParams({
