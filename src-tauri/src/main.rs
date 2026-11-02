@@ -9,28 +9,30 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
-            let app_data_dir = app
+            // tauri-plugin-sql resolves `sqlite:bible.db` relative to AppConfig.
+            // Keep the bundled database in the same directory so this also
+            // works on Linux, where AppConfig and AppData are different paths.
+            let app_config_dir = app
                 .path()
-                .app_data_dir()
-                .expect("Could not find app data dir");
+                .app_config_dir()
+                .expect("Could not find app config dir");
 
-            // Create the app data directory if it doesn't exist
-            std::fs::create_dir_all(&app_data_dir)
-                .expect("Could not create app data dir");
+            std::fs::create_dir_all(&app_config_dir)
+                .expect("Could not create app config dir");
 
-            let db_dest = app_data_dir.join("bible.db");
+            let db_dest = app_config_dir.join("bible.db");
 
-            if !db_dest.exists() {
-                // In dev mode, resolve from the src-tauri/resources folder directly
-                let resource_path = app
-                    .path()
-                    .resource_dir()
-                    .expect("Could not find resource dir")
-                    .join("resources")
-                    .join("bible.db");
+            let resource_path = app
+                .path()
+                .resource_dir()
+                .expect("Could not find resource dir")
+                .join("resources")
+                .join("bible.db");
 
-                std::fs::copy(&resource_path, &db_dest)
-                    .expect("Could not copy bible.db");
+            let bundled = std::fs::read(&resource_path).expect("Could not read bundled bible.db");
+            let installed = std::fs::read(&db_dest).unwrap_or_default();
+            if installed != bundled {
+                std::fs::write(&db_dest, bundled).expect("Could not update bible.db");
             }
 
             Ok(())

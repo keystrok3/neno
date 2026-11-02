@@ -1,6 +1,6 @@
 # Neno — Bilingual Bible App
 
-A desktop Bible app for Windows built with [Tauri 2](https://tauri.app/) + React + SQLite. Supports side-by-side English (KJV) and Swahili (SUV) reading, full-text search, verse highlighting, and a fullscreen projector mode.
+A desktop Bible app built with [Tauri 2](https://tauri.app/) + React + SQLite. Supports English (KJV) and Swahili (SUV) reading, full-text search, verse highlighting, and a fullscreen projector mode on Windows and Linux.
 
 ---
 
@@ -22,6 +22,7 @@ A desktop Bible app for Windows built with [Tauri 2](https://tauri.app/) + React
 - [Node.js](https://nodejs.org/) 18+
 - [Rust](https://rustup.rs/) (stable, MSVC toolchain on Windows)
 - [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++" workload
+- On Ubuntu: `libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev`
 - Python 3.12+ (for building the database only)
 
 ---
@@ -55,6 +56,19 @@ neno/
 ---
 
 ## Setup
+
+### Ubuntu Linux prerequisites
+
+Install the Tauri system libraries before installing Rust dependencies:
+
+```bash
+sudo apt update
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev
+```
+
+Install Node.js 18+ and the stable Rust toolchain, then follow the setup below. Use `python3 db/database_manager.py` to rebuild the database, and copy the generated `bible.db` to `src-tauri/resources/bible.db`.
+
+The development database is copied into Tauri's app config directory at startup. Recent passages, reading translation, font size, and highlights are stored locally in the webview.
 
 ### 1. Clone the repo
 

@@ -36,10 +36,5 @@
     "resources": {
       "resources/bible.db": "resources/bible.db"
     }
-  },
-  "plugins": {
-    "sql": {
-      "preloadConnections": ["sqlite:bible.db"]
-    }
   }
 }

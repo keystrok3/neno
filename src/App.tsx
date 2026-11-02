@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { getBooks, getChapter, getChapterCount, getVerseCount, searchVerses } from './db';
 import './App.css';
 
-type Screen = 'selector' | 'reader' | 'search';
+type Screen = 'home' | 'history' | 'selector' | 'reader' | 'search';
 type Translation = 'kjv' | 'suv';
 type HighlightColor = 'red' | 'brown' | 'green' | 'clear';
 
@@ -18,16 +18,20 @@ interface Verse {
   verse: number;
   text: string;
 }
+type Passage = { book_number: number; book_name: string; swahili_name: string; chapter: number; verse: number; translation: Translation; openedAt?: string };
 
 function stripMarkers(text: string): string {
   return text.replace(/¶\s*/g, '').replace(/\[([^\]]+)\]/g, '$1').trim();
 }
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>('selector');
+  const [screen, setScreen] = useState<Screen>('home');
+  const [showWelcomeTip, setShowWelcomeTip] = useState(() => localStorage.getItem('neno.welcomeTipDismissed') !== '1');
 
   // Selector state
   const [books, setBooks] = useState<Book[]>([]);
+  const [dataError, setDataError] = useState('');
+  const [recent, setRecent] = useState<Passage[]>(() => { try { return JSON.parse(localStorage.getItem('neno.recent') || '[]'); } catch { return []; } });
   const [selTab, setSelTab] = useState<'book' | 'chapter' | 'verse'>('book');
   const [selBook, setSelBook] = useState<Book | null>(null);
   const [selChapter, setSelChapter] = useState<number | null>(null);
@@ -41,9 +45,12 @@ export default function App() {
   const [readerChapterCount, setReaderChapterCount] = useState(1);
   const [verses, setVerses] = useState<Verse[]>([]);
   const [targetVerse, setTargetVerse] = useState<number | null>(null);
-  const [highlights, setHighlights] = useState<Record<string, HighlightColor>>({});
+  const [currentVerse, setCurrentVerse] = useState(1);
+  const [highlights, setHighlights] = useState<Record<string, HighlightColor>>(() => { try { return JSON.parse(localStorage.getItem('neno.highlights') || '{}'); } catch { return {}; } });
   const [fontSize, setFontSize] = useState(15);
-  const [translation, setTranslation] = useState<Translation>('kjv');
+  const [translation, setTranslation] = useState<Translation>(() => localStorage.getItem('neno.translation') === 'suv' ? 'suv' : 'kjv');
+  const [readerError, setReaderError] = useState('');
+  const [searchError, setSearchError] = useState('');
   const [activeColor, setActiveColor] = useState<HighlightColor>('red');
   const [loading, setLoading] = useState(false);
   const readerBodyRef = useRef<HTMLDivElement>(null);
@@ -56,8 +63,60 @@ export default function App() {
 
   // Load books on mount
   useEffect(() => {
-    getBooks().then(setBooks);
+    getBooks().then(setBooks).catch((e: unknown) => { console.error(e); setDataError(`Could not load Bible data: ${String(e)}`); });
   }, []);
+  useEffect(() => { localStorage.setItem('neno.recent', JSON.stringify(recent)); }, [recent]);
+  useEffect(() => { localStorage.setItem('neno.highlights', JSON.stringify(highlights)); }, [highlights]);
+  useEffect(() => { localStorage.setItem('neno.translation', translation); }, [translation]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); setScreen('search'); setTimeout(() => document.querySelector<HTMLInputElement>('.search-input')?.focus(), 0); }
+      else if ((e.ctrlKey || e.metaKey) && ['+', '='].includes(e.key)) { e.preventDefault(); setFontSize(s => Math.min(32, s + 1)); }
+      else if ((e.ctrlKey || e.metaKey) && e.key === '-') { e.preventDefault(); setFontSize(s => Math.max(11, s - 1)); }
+      else if (screen === 'reader' && !e.ctrlKey && !e.metaKey && !['INPUT','TEXTAREA'].includes((e.target as HTMLElement).tagName)) { if (e.key === 'ArrowLeft') changePage(-1); if (e.key === 'ArrowRight') changePage(1); }
+    };
+    window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
+  }, [screen, readerBook, readerChapter, readerChapterCount, books]);
+  useEffect(() => { const saved = localStorage.getItem('neno.fontSize'); if (saved) setFontSize(Number(saved)); }, []);
+  useEffect(() => { localStorage.setItem('neno.fontSize', String(fontSize)); }, [fontSize]);
+  function remember(book: Book, chapter: number, verse: number, trans: Translation) {
+    const p = { ...book, chapter, verse, translation: trans, openedAt: new Date().toISOString() };
+    setRecent(prev => [p, ...prev].slice(0, 500));
+  }
+  function resume(p: Passage) { const b = books.find(x => x.book_number === p.book_number); if (b) { setReaderBook(b); setReaderChapter(p.chapter); setTargetVerse(p.verse); setCurrentVerse(p.verse); setTranslation(p.translation); setScreen('reader'); } }
+  const passagesByDate = Object.entries(recent.reduce<Record<string, Passage[]>>((groups, passage) => {
+    const date = passage.openedAt ? new Date(passage.openedAt).toLocaleDateString() : 'Earlier';
+    (groups[date] ||= []).push(passage); return groups;
+  }, {}));
+
+  const renderHome = () => (
+    <>
+      <div className="navbar"><button className="nav-logo home-brand" onClick={() => setScreen('home')}>Neno</button><span className="nav-loc">Read the Bible</span></div>
+      <main className="home-page">
+        <section className="home-welcome">
+          <p className="home-eyebrow">KJV · SUV</p>
+          <h1>Welcome to Neno</h1>
+          <p>Read and explore the Bible in English and Swahili.</p>
+          {showWelcomeTip && <div className="welcome-tip"><span>Quick tip: choose a passage to read, then use the reader controls to switch translations or project a verse.</span><button aria-label="Dismiss tip" onClick={() => { setShowWelcomeTip(false); localStorage.setItem('neno.welcomeTipDismissed', '1'); }}>×</button></div>}
+          <div className="home-actions">
+            <button className="home-primary" onClick={() => setScreen('selector')}>Choose a passage</button>
+            <button className="home-secondary" onClick={() => setScreen('search')}>Search the Bible</button>
+          </div>
+        </section>
+        {recent.length > 0 ? <section className="home-recent" aria-labelledby="recent-heading">
+          <div className="home-section-head"><div><p className="home-eyebrow">PICK UP WHERE YOU LEFT OFF</p><h2 id="recent-heading">Continue reading</h2></div><button className="history-link" onClick={() => setScreen('history')}>View reading history →</button></div>
+          <div className="home-recent-list">{recent.slice(0, 4).map((p, i) => <button key={`${p.book_number}-${p.chapter}-${p.openedAt ?? i}`} className="home-passage" onClick={() => resume(p)}><span className="home-passage-ref">{p.book_name} {p.chapter}:{p.verse}</span><span className="home-passage-lang">{p.translation === 'kjv' ? 'English · KJV' : 'Kiswahili · SUV'} <span aria-hidden="true">→</span></span></button>)}</div>
+        </section> : <section className="home-empty"><h2>Start with a passage</h2><p>Your recently opened passages will appear here.</p><button className="history-link" onClick={() => setScreen('history')}>View reading history →</button></section>}
+      </main>
+    </>
+  );
+
+  const renderHistory = () => <>
+    <div className="navbar"><button className="home-nav-button" onClick={() => setScreen('home')}>⌂ Home</button><span className="nav-loc">Reading history</span></div>
+    <main className="home-page history-page"><p className="home-eyebrow">YOUR RECENT READING</p><h1>Reading history</h1>
+      {passagesByDate.length === 0 ? <p className="history-empty">Passages you open will appear here, grouped by date.</p> : passagesByDate.map(([date, entries]) => <section className="history-day" key={date}><h2>{date}</h2><div className="home-recent-list">{entries.map((p, i) => <button key={`${p.book_number}-${p.chapter}-${p.openedAt ?? i}`} className="home-passage" onClick={() => resume(p)}><span className="home-passage-ref">{p.book_name} {p.chapter}:{p.verse}</span><span className="home-passage-lang">{p.translation === 'kjv' ? 'English · KJV' : 'Kiswahili · SUV'}{p.openedAt && <time>{new Date(p.openedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>}</span></button>)}</div></section>)}
+    </main>
+  </>;
 
   // Load chapter count when book selected in selector
   useEffect(() => {
@@ -90,12 +149,15 @@ export default function App() {
     trans: Translation
   ) => {
     setLoading(true);
+    setReaderError('');
+    try {
     const bookName = trans === 'kjv' ? book.book_name : book.swahili_name;
     const data = await getChapter(bookName, chapter, trans);
     const chCount = await getChapterCount(book.book_name);
     setVerses(data.map(v => ({ ...v, text: stripMarkers(v.text) })));
     setReaderChapterCount(chCount);
     setLoading(false);
+    } catch (e) { console.error(e); setReaderError(`Could not load passage: ${String(e)}`); setLoading(false); }
   }, []);
 
   // Reload when reader book/chapter/translation changes
@@ -112,6 +174,7 @@ export default function App() {
   }
   searchTimerRef.current = setTimeout(async () => {
     setSearching(true);
+    setSearchError('');
     try {
       const results = await searchVerses(q.trim(), searchLang);
       setSearchResults(results.map(r => ({
@@ -120,6 +183,7 @@ export default function App() {
       })));
     } catch (e) {
       console.error(e);
+      setSearchError(`Search failed: ${String(e)}`);
     }
     setSearching(false);
   }, 400);
@@ -137,9 +201,11 @@ export default function App() {
       b.swahili_name === result.book_name
     );
     if (!book) return;
+    remember(book, result.chapter, result.verse, searchLang);
     setReaderBook(book);
     setReaderChapter(result.chapter);
     setTargetVerse(result.verse);
+    setCurrentVerse(result.verse);
     setTranslation(searchLang);
     setScreen('reader');
   }
@@ -167,9 +233,11 @@ export default function App() {
 
   function goToReader() {
     if (!selBook || !selChapter || !selVerse) return;
+    remember(selBook, selChapter, selVerse, translation);
     setReaderBook(selBook);
     setReaderChapter(selChapter);
     setTargetVerse(selVerse);
+    setCurrentVerse(selVerse);
     setScreen('reader');
   }
 
@@ -224,9 +292,9 @@ async function launchProjector() {
     .sort((a, b) => a - b);
 
   // Start from the first highlighted verse, or verse 1 if none highlighted
-  const startVerse = chapterHighlights.length > 0
-    ? chapterHighlights[0]
-    : verses[0].verse;
+  const startVerse = verses.some(v => v.verse === currentVerse)
+    ? currentVerse
+    : chapterHighlights[0] ?? verses[0].verse;
   const book = translation === 'kjv' ? readerBook.book_name : readerBook.swahili_name;
 
   const params = new URLSearchParams({
@@ -254,7 +322,7 @@ async function launchProjector() {
   const renderSelector = () => (
     <>
       <div className="navbar">
-        <span className="nav-logo">Neno</span>
+        <button className="home-nav-button" onClick={() => setScreen('home')}><span aria-hidden="true">⌂</span> Home</button>
         <span className="nav-loc">
           {selBook ? selBook.book_name : '— select a passage'}
           {selChapter ? ` ${selChapter}` : ''}
@@ -278,6 +346,7 @@ async function launchProjector() {
         {(['book', 'chapter', 'verse'] as const).map(tab => (
           <div
             key={tab}
+            role="tab" aria-selected={selTab === tab} tabIndex={selTab === tab ? 0 : -1}
             className={`sel-tab ${selTab === tab ? 'active' : ''} ${
               (tab === 'chapter' && selBook) ||
               (tab === 'verse' && selChapter) ||
@@ -289,7 +358,7 @@ async function launchProjector() {
               setSelTab(tab);
             }}
           >
-            {tab.charAt(0).toUpperCase() + tab.slice(1)}
+            <span className="step-number">{(['book', 'chapter', 'verse'] as const).indexOf(tab) + 1}</span> {tab.charAt(0).toUpperCase() + tab.slice(1)}
             {tab === 'book' && selBook ? ' ✓' : ''}
             {tab === 'chapter' && selChapter ? ' ✓' : ''}
             {tab === 'verse' && selVerse ? ' ✓' : ''}
@@ -298,6 +367,9 @@ async function launchProjector() {
       </div>
 
       <div className="sel-body">
+        {dataError && <div role="alert" className="search-empty">{dataError}</div>}
+        <p className="selection-summary">{selBook ? `${selBook.book_name}${selChapter ? ` · Chapter ${selChapter}` : ''}${selVerse ? ` · Verse ${selVerse}` : ''}` : 'Step 1 of 3 · Choose a book'}{selBook && !selChapter ? ' · Step 2: choose a chapter' : ''}{selChapter && !selVerse ? ' · Step 3: choose a verse' : ''}</p>
+        {recent.length > 0 && <section aria-label="Recently opened passages" className="recent-passages"><h2>Continue reading</h2>{recent.slice(0, 4).map((p, i) => <button key={`${p.book_number}-${p.chapter}-${p.openedAt ?? i}`} className="recent-item" onClick={() => resume(p)}>{p.book_name} {p.chapter}:{p.verse} · {p.translation.toUpperCase()}</button>)}</section>}
         {selTab === 'book' && (
           <>
             <div className="book-section-label">Old Testament</div>
@@ -305,7 +377,7 @@ async function launchProjector() {
               <div
                 key={b.book_number}
                 className={`book-item ${selBook?.book_number === b.book_number ? 'selected' : ''}`}
-                onClick={() => {
+                role="button" tabIndex={0} aria-label={`Open ${b.book_name}`} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelBook(b); setSelChapter(null); setSelVerse(null); setSelTab('chapter'); } }} onClick={() => {
                   setSelBook(b);
                   setSelChapter(null);
                   setSelVerse(null);
@@ -321,6 +393,7 @@ async function launchProjector() {
               <div
                 key={b.book_number}
                 className={`book-item ${selBook?.book_number === b.book_number ? 'selected' : ''}`}
+                role="button" tabIndex={0} aria-label={`Select ${b.book_name}`} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelBook(b); setSelChapter(null); setSelVerse(null); setSelTab('chapter'); } }}
                 onClick={() => {
                   setSelBook(b);
                   setSelChapter(null);
@@ -343,6 +416,7 @@ async function launchProjector() {
                 <div
                   key={n}
                   className={`gcell ${selChapter === n ? 'selected' : ''}`}
+                  role="button" tabIndex={0} aria-pressed={selChapter === n} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelChapter(n); setSelVerse(null); setSelTab('verse'); } }}
                   onClick={() => {
                     setSelChapter(n);
                     setSelVerse(null);
@@ -364,6 +438,7 @@ async function launchProjector() {
                 <div
                   key={n}
                   className={`gcell ${selVerse === n ? 'selected' : ''}`}
+                  role="button" tabIndex={0} aria-pressed={selVerse === n} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelVerse(n); } }}
                   onClick={() => setSelVerse(n)}
                 >
                   {n}
@@ -388,7 +463,7 @@ async function launchProjector() {
   const renderReader = () => (
     <>
       <div className="navbar">
-        <span className="nav-logo">Neno</span>
+        <button className="home-nav-button" onClick={() => setScreen('home')}><span aria-hidden="true">⌂</span> Home</button>
         <span className="nav-loc">
           {readerBook?.book_name} {readerChapter}
           {translation === 'suv' ? ' · SW' : ''}
@@ -410,6 +485,7 @@ async function launchProjector() {
       </div>
 
       <div className="reader-body" ref={readerBodyRef}>
+        {readerError && <div role="alert" className="search-empty">{readerError}</div>}
         {loading ? (
           <div className="loading">Loading...</div>
         ) : (
@@ -425,10 +501,13 @@ async function launchProjector() {
                   key={v.verse}
                   id={`v${v.verse}`}
                   className={`verse-row ${color ? `hl-${color}` : ''}`}
-                  onClick={() => toggleHighlight(v.verse)}
+                  aria-label={`${readerBook?.book_name} ${readerChapter}:${v.verse}${currentVerse === v.verse ? ', selected for projection' : ''}${color ? `, highlighted ${color}` : ''}`}
+                  aria-current={currentVerse === v.verse ? 'true' : undefined}
+                  onClick={() => setCurrentVerse(v.verse)}
                 >
                   <span className="vnum">{v.verse}</span>
                   <span className="vtext" style={{ fontSize }}>{v.text}</span>
+                  <button className="verse-highlight" aria-label={`${color ? 'Change' : 'Add'} highlight for verse ${v.verse}`} title={`Highlight ${v.verse} ${activeColor}`} onClick={e => { e.stopPropagation(); setCurrentVerse(v.verse); toggleHighlight(v.verse); }}>●</button>
                 </div>
               );
             })}
@@ -454,8 +533,8 @@ async function launchProjector() {
           </div>
         </div>
         <div className="rnav-sep" />
-        <div className="font-btn" onClick={() => setFontSize(s => Math.max(11, s - 1))}>A−</div>
-        <div className="font-btn" onClick={() => setFontSize(s => Math.min(24, s + 1))}>A+</div>
+        <button className="font-btn" aria-label="Decrease text size" onClick={() => setFontSize(s => Math.max(11, s - 1))}>A−</button>
+        <button className="font-btn" aria-label="Increase text size" onClick={() => setFontSize(s => Math.min(24, s + 1))}>A+</button>
         <div className="rnav-sep" />
         <div className="lang-toggle">
           <button
@@ -508,13 +587,13 @@ async function launchProjector() {
   const renderSearch = () => (
     <div className="search-screen">
       <div className="navbar">
-        <span className="nav-logo">Neno</span>
+        <button className="home-nav-button" onClick={() => setScreen('home')}><span aria-hidden="true">⌂</span> Home</button>
         <button
           className="nav-btn"
           style={{ marginLeft: 'auto' }}
-          onClick={() => setScreen('selector')}
+          onClick={() => setScreen('home')}
         >
-          ← Back
+          Close search
         </button>
       </div>
 
@@ -544,19 +623,20 @@ async function launchProjector() {
           {searchResults.length === 50 ? ' (showing top 50)' : ''}
         </div>
       )}
+      {searchError && <div role="alert" className="search-empty">{searchError}</div>}
 
       <div className="search-results">
         {searching && (
           <div className="search-empty">Searching...</div>
         )}
-        {!searching && searchQuery.length >= 2 && searchResults.length === 0 && (
+        {!searching && !searchError && searchQuery.length >= 2 && searchResults.length === 0 && (
           <div className="search-empty">No results for "{searchQuery}"</div>
         )}
         {!searching && searchQuery.length < 2 && (
           <div className="search-empty">Type at least 2 characters to search</div>
         )}
         {!searching && searchResults.map((r, i) => (
-          <div
+          <button
             key={i}
             className="search-result-item"
             onClick={() => openSearchResult(r)}
@@ -570,7 +650,7 @@ async function launchProjector() {
                 __html: highlightMatch(r.text, searchQuery)
               }}
             />
-          </div>
+          </button>
         ))}
       </div>
     </div>
@@ -578,6 +658,8 @@ async function launchProjector() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+      {screen === 'home' && renderHome()}
+      {screen === 'history' && renderHistory()}
       {screen === 'selector' && renderSelector()}
       {screen === 'reader' && renderReader()}
       {screen === 'search' && renderSearch()}
